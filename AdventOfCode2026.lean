@@ -1,1 +1,3 @@
 import AdventOfCode2026.Input
+import AdventOfCode2026.Solution
+import AdventOfCode2026.Solutions.Day01

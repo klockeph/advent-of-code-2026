@@ -1,6 +1,10 @@
 name = "advent-of-code-2026"
 version = "0.1.0"
-defaultTargets = ["AdventOfCode2026"]
+defaultTargets = ["AdventOfCode2026", "advent_of_code"]
 
 [[lean_lib]]
 name = "AdventOfCode2026"
+
+[[lean_exe]]
+name = "advent_of_code"
+root = "Main"
