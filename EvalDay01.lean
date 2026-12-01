@@ -1,3 +1,4 @@
+/-
 import AdventOfCode2026
 
 open AdventOfCode2026 AdventOfCode2026.Solutions.Day01
@@ -18,3 +19,5 @@ open AdventOfCode2026 AdventOfCode2026.Solutions.Day01
   let password := solvePart2 rotations
   let finish ← IO.monoNanosNow
   IO.println s!"solvePart2 = {password} ({(finish - start) / 1000} µs)"
+
+-/

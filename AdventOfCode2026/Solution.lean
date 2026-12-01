@@ -1,10 +1,27 @@
 namespace AdventOfCode2026
 
-/-- A solver and its specification, with a proof that they agree for every parsed input. -/
+/-- A reference implementation or a predicate describing valid outputs. -/
+inductive PartSpec (Input Output : Type) where
+  | executable (run : Input → Output)
+  | predicate (valid : Input → Output → Prop)
+
+instance : Coe (Input → Output) (PartSpec Input Output) where
+  coe := PartSpec.executable
+
+instance : Coe (Input → Output → Prop) (PartSpec Input Output) where
+  coe := PartSpec.predicate
+
+/-- Whether the specification accepts the given output for this input. -/
+def PartSpec.holds (spec : PartSpec Input Output) (input : Input) (output : Output) : Prop :=
+  match spec with
+  | .executable run => output = run input
+  | .predicate valid => valid input output
+
+/-- A solver whose output satisfies its specification for every parsed input. -/
 structure VerifiedPart (Input Output : Type) where
   solve : Input → Output
-  spec : Input → Output
-  correct : ∀ input, solve input = spec input
+  spec : PartSpec Input Output
+  correct : ∀ input, spec.holds input (solve input)
 
 /-- A day's parser, verified parts, and output formatting for the command line. -/
 structure Solution where
