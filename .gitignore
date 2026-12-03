@@ -1,3 +1,5 @@
 .direnv/
+/.codex/
 /.lake/
+/.lean-fmt-cache/
 /input/
