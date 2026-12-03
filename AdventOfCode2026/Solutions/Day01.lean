@@ -55,68 +55,31 @@ def solve (input : Day01Input) : Int :=
 
 section Correctness
 
-/- Essentially we say after `ids.foldl increment_count m`, `m` will hold whatever it held for `key` before, plus the occurrances we counted. -/
-private theorem fold_count_increment (ids : List Int) (m : Std.HashMap Int Nat) (key : Int) :
-    ((ids.foldl increment_count m).getD key 0) = m.getD key 0 + ids.count key := by
-  induction ids generalizing m with
+private theorem fold_count_lookup (ids : List Int) (counts : Std.HashMap Int Nat) (key : Int) :
+    (ids.foldl increment_count counts)[key]? =
+      if key ∈ ids then some (counts.getD key 0 + ids.count key) else counts[key]? := by
+  induction ids generalizing counts with
   | nil => simp
-  | cons hd rest ih =>
+  | cons id rest ih =>
     rw [List.foldl_cons, ih]
-    by_cases h : key = hd
-    · subst h
-      simp [increment_count, ← Std.HashMap.getD_eq_getD_getElem?]
-      omega
-    · simp [increment_count, Std.HashMap.getD_alter, Ne.symm, h]
+    by_cases hId : id = key
+    · subst id
+      by_cases hMem : key ∈ rest
+      · simp [increment_count, ← Std.HashMap.getD_eq_getD_getElem?, hMem]
+        omega
+      · have hZero : rest.count key = 0 := List.count_eq_zero_of_not_mem hMem
+        simp [increment_count, ← Std.HashMap.getD_eq_getD_getElem?, hMem, hZero]
+    · simp [List.mem_cons, hId, Ne.symm hId, increment_count,
+        Std.HashMap.getElem?_alter, Std.HashMap.getD_alter]
 
-private theorem count_increment_empty (ids : List Int) (key : Int) :
-    (countIds ids).getD key 0 = ids.count key := by
-  simpa [countIds] using fold_count_increment ids {} key
+private theorem countIds_lookup (ids : List Int) (key : Int) :
+    (countIds ids)[key]? = if key ∈ ids then some (ids.count key) else none := by
+  simpa [countIds] using fold_count_lookup ids {} key
 
-private theorem entry_count (ids : List Int) (key : Int) (n : Nat)
-    (hEntry : (key, n) ∈ (countIds ids).toList) : n = ids.count key := by
-  have hLookup := Std.HashMap.mem_toList_iff_getElem?_eq_some.mp hEntry
-  calc
-    n = (countIds ids).getD key 0 := by simp [Std.HashMap.getD_eq_getD_getElem?, hLookup]
-    _ = ids.count key := count_increment_empty ids key
-
-private theorem lookup_unchanged_of_not_mem (ids : List Int) (m : Std.HashMap Int Nat) (key : Int)
-    (hAbsent : key ∉ ids) : (ids.foldl increment_count m)[key]? = m[key]? := by
-  induction ids generalizing m with
-  | nil => rfl
-  | cons hd rest ih =>
-    simp [List.mem_cons] at hAbsent
-    simp [List.foldl_cons, ih (increment_count m hd) hAbsent.2]
-    simp [Std.HashMap.getElem?_alter, increment_count, Ne.symm hAbsent.1]
-
-private theorem ids_preserved (ids : List Int) (key : Int) :
-    key ∈ ids ↔ ∃ count, (key, count) ∈ (countIds ids).toList := by
-  constructor
-  · intro hMem
-    have hPos := List.count_pos_iff.mpr hMem
-    have hCount := count_increment_empty ids key
-    rw [Std.HashMap.getD_eq_getD_getElem?] at hCount
-    cases hLookup : (countIds ids)[key]? with
-    | none =>
-      simp [hLookup] at hCount
-      omega
-    | some n => simp [hLookup]
-  · intro hFold
-    obtain ⟨n, hEntry⟩ := hFold
-    have hSome := Std.HashMap.mem_toList_iff_getElem?_eq_some.mp hEntry
-    by_cases hMem : key ∈ ids
-    · exact hMem
-    · unfold countIds at hSome
-      rw [lookup_unchanged_of_not_mem ids {} key hMem] at hSome
-      simp at hSome
-
-private theorem mem_sortedCounts (ids : List Int) (entry : Int × Nat) :
-    entry ∈ sortedCounts ids ↔ entry ∈ (countIds ids).toList := by simp [sortedCounts]
-
-private theorem sortedCounts_distinct (ids : List Int) :
-    (sortedCounts ids).Pairwise (fun a b => a.1 ≠ b.1) := by
-  have hKeys : (countIds ids).toList.Pairwise (fun a b => a.1 ≠ b.1) := by
-    simpa using (Std.HashMap.distinct_keys_toList (m := countIds ids))
-  exact hKeys.perm (List.mergeSort_perm _ _).symm (fun h => Ne.symm h)
+private theorem mem_sortedCounts (ids : List Int) (key : Int) (n : Nat) :
+    (key, n) ∈ sortedCounts ids ↔ key ∈ ids ∧ n = ids.count key := by
+  rw [sortedCounts, List.mem_mergeSort, Std.HashMap.mem_toList_iff_getElem?_eq_some, countIds_lookup]
+  by_cases hMem : key ∈ ids <;> simp [hMem, eq_comm]
 
 private theorem sortedCounts_ordered (ids : List Int) :
     (sortedCounts ids).Pairwise (fun a b => a.2 ≥ b.2) := by
@@ -142,12 +105,19 @@ private theorem eraseDups_nodup (ids : List Int) : ids.eraseDups.Nodup := by
 termination_by ids.length
 decreasing_by simpa using Nat.lt_succ_of_le (List.length_filter_le _ rest)
 
+private theorem sortedCounts_distinct (ids : List Int) :
+    (sortedCounts ids).Pairwise (fun a b => a.1 ≠ b.1) := by
+  have hKeys : (countIds ids).toList.Pairwise (fun a b => a.1 ≠ b.1) := by
+    simpa using (Std.HashMap.distinct_keys_toList (m := countIds ids))
+  exact hKeys.perm (List.mergeSort_perm _ _).symm (fun h => Ne.symm h)
+
 private theorem sortedCounts_has_three (input : Day01Input) :
     ∃ first second third rest, sortedCounts input.val = first :: second :: third :: rest := by
   have hSubset : input.val.eraseDups ⊆ (sortedCounts input.val).map Prod.fst := by
     intro key hKey
-    obtain ⟨n, hEntry⟩ := (ids_preserved input.val key).mp (List.mem_eraseDups.mp hKey)
-    exact List.mem_map.mpr ⟨(key, n), (mem_sortedCounts input.val (key, n)).mpr hEntry, rfl⟩
+    have hEntry :=
+      (mem_sortedCounts input.val key (input.val.count key)).mpr ⟨List.mem_eraseDups.mp hKey, rfl⟩
+    exact List.mem_map.mpr ⟨(key, input.val.count key), hEntry, rfl⟩
   have hLength : 3 ≤ (sortedCounts input.val).length := by
     have hBound := (eraseDups_nodup input.val).length_le_of_subset hSubset
     simpa using Nat.le_trans input.property hBound
@@ -156,16 +126,11 @@ private theorem sortedCounts_has_three (input : Day01Input) :
   | first :: second :: third :: rest => exact ⟨first, second, third, rest, rfl⟩
   | [] | [_] | [_, _] => simp at hLength
 
-private theorem sorted_entry_facts (ids : List Int) (key : Int) (n : Nat)
-    (hSortedEntry : (key, n) ∈ sortedCounts ids) : key ∈ ids ∧ n = ids.count key := by
-  have hMapEntry := (mem_sortedCounts ids (key, n)).mp hSortedEntry
-  exact ⟨(ids_preserved ids key).mpr ⟨n, hMapEntry⟩, entry_count ids key n hMapEntry⟩
-
 theorem solve_correct (input : Day01Input) : Spec.IsAnswer input (solve input) := by
   obtain ⟨⟨x, cx⟩, ⟨y, cy⟩, ⟨z, cz⟩, rest, hSorted⟩ := sortedCounts_has_three input
-  obtain ⟨hx, hcx⟩ := sorted_entry_facts input.val x cx (by simp [hSorted])
-  obtain ⟨hy, hcy⟩ := sorted_entry_facts input.val y cy (by simp [hSorted])
-  obtain ⟨hz, hcz⟩ := sorted_entry_facts input.val z cz (by simp [hSorted])
+  obtain ⟨hx, hcx⟩ := (mem_sortedCounts input.val x cx).mp (by simp [hSorted])
+  obtain ⟨hy, hcy⟩ := (mem_sortedCounts input.val y cy).mp (by simp [hSorted])
+  obtain ⟨hz, hcz⟩ := (mem_sortedCounts input.val z cz).mp (by simp [hSorted])
   have hDistinct := sortedCounts_distinct input.val
   rw [hSorted] at hDistinct
   obtain ⟨hxOthers, hDistinctTail⟩ := List.pairwise_cons.mp hDistinct
@@ -184,13 +149,12 @@ theorem solve_correct (input : Day01Input) : Spec.IsAnswer input (solve input) :
     simpa [hcy, hcz] using hyOrdered (z, cz) (by simp)
   have hOtherCounts : ∀ a ∈ input.val, a ∉ [x, y, z] → input.val.count a ≤ input.val.count z := by
     intro a ha haOther
-    obtain ⟨ca, haEntry⟩ := (ids_preserved input.val a).mp ha
-    have haSorted := (mem_sortedCounts input.val (a, ca)).mpr haEntry
-    have haRest : (a, ca) ∈ rest := by
+    have haSorted :=
+      (mem_sortedCounts input.val a (input.val.count a)).mpr ⟨ha, rfl⟩
+    have haRest : (a, input.val.count a) ∈ rest := by
       simp only [List.mem_cons, List.mem_nil_iff, or_false, not_or] at haOther
       simpa [hSorted, List.mem_cons, haOther.1, haOther.2.1, haOther.2.2] using haSorted
-    have hca := entry_count input.val a ca haEntry
-    simpa [hca, hcz] using hzOrdered (a, ca) haRest
+    simpa [hcz] using hzOrdered (a, input.val.count a) haRest
   simp [solve, hSorted]
   exact ⟨x, y, z, hx, hy, hz, hxy, hxz, hyz, hxyCount, hyzCount, hOtherCounts, by simp⟩
 
