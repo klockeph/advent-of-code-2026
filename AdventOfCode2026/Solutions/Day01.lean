@@ -19,10 +19,28 @@ def parseInput (lines : List String) : Except String Day01Input := do
   else
     throw "Expected at least three distinct IDs"
 
+/-- The laws for a Boolean comparison that includes equality.
+    Probably Lean already has those (maybe in Mathlib?) -/
+class IsTotalOrder {α : Type u} (cmp : α → α → Bool) : Prop where
+  trans (a b c : α) : cmp a b = true → cmp b c = true → cmp a c = true
+  total (a b : α) : cmp a b = true ∨ cmp b a = true
+  antisymm (a b : α) : cmp a b = true → cmp b a = true → a = b
+
+instance : IsTotalOrder ((· ≤ ·) : Nat → Nat → Bool) where
+  trans := by simpa using (fun a b c => @Nat.le_trans a b c)
+  total := by simpa using Nat.le_total
+  antisymm := by simpa using (fun a b => @Nat.le_antisymm a b)
+
+instance : IsTotalOrder ((· ≥ ·) : Nat → Nat → Bool) where
+  trans := by simpa using (fun (a b c : Nat) (hab : b ≤ a) (hbc : c ≤ b) => Nat.le_trans hbc hab)
+  total := by simpa using (fun a b => Nat.le_total b a)
+  antisymm := by
+    simpa using (fun (a b : Nat) (hab : b ≤ a) (hba : a ≤ b) => Nat.le_antisymm hba hab)
+
 namespace Spec
 
-def IsAnswerBy (order : LE Nat) [@Std.IsLinearOrder Nat order]
-    (input : Day01Input) (output : Int) : Prop :=
+def IsAnswerBy (cmp : Nat → Nat → Bool) [IsTotalOrder cmp] (input : Day01Input) (output : Int) :
+    Prop :=
   let ids := input.val
   ∃ x y z : Int,
     x ∈ ids ∧
@@ -31,21 +49,15 @@ def IsAnswerBy (order : LE Nat) [@Std.IsLinearOrder Nat order]
       x ≠ y ∧
       x ≠ z ∧
       y ≠ z ∧
-      order.le (ids.count x) (ids.count y) ∧
-      order.le (ids.count y) (ids.count z) ∧
-      (∀ a ∈ ids, a ∉ [x, y, z] → order.le (ids.count z) (ids.count a)) ∧ output = (x * y * z)
+      cmp (ids.count x) (ids.count y) = true ∧
+      cmp (ids.count y) (ids.count z) = true ∧
+      (∀ a ∈ ids, a ∉ [x, y, z] → cmp (ids.count z) (ids.count a) = true) ∧ output = (x * y * z)
 
-private abbrev descendingOrder : LE Nat := ⟨fun a b => b ≤ a⟩
+abbrev IsAnswerPart1 :=
+  IsAnswerBy (· ≥ ·)
 
-open scoped Std.OppositeOrderInstances in
-private instance : @Std.IsLinearOrder Nat descendingOrder := by
-  unfold descendingOrder
-  rw [← LE.opposite_def (le := instLENat)]
-  infer_instance
-
-abbrev IsAnswerPart1 := IsAnswerBy descendingOrder
-
-abbrev IsAnswerPart2 := IsAnswerBy (inferInstance : LE Nat)
+abbrev IsAnswerPart2 :=
+  IsAnswerBy (· ≤ ·)
 
 end Spec
 
@@ -66,8 +78,11 @@ def solve (cmp : Nat → Nat → Bool) (input : Day01Input) : Int :=
   | (x, _) :: (y, _) :: (z, _) :: _ => x * y * z
   | _ => 0
 
-def solve1 := solve (· ≥ ·)
-def solve2 := solve (· ≤ ·)
+def solve1 :=
+  solve (· ≥ ·)
+
+def solve2 :=
+  solve (· ≤ ·)
 
 section Correctness
 
@@ -85,8 +100,8 @@ private theorem fold_count_lookup (ids : List Int) (counts : Std.HashMap Int Nat
         omega
       · have hZero : rest.count key = 0 := List.count_eq_zero_of_not_mem hMem
         simp [increment_count, ← Std.HashMap.getD_eq_getD_getElem?, hMem, hZero]
-    · simp [List.mem_cons, hId, Ne.symm hId, increment_count,
-        Std.HashMap.getElem?_alter, Std.HashMap.getD_alter]
+    · simp [List.mem_cons, hId, Ne.symm hId, increment_count, Std.HashMap.getElem?_alter,
+        Std.HashMap.getD_alter]
 
 private theorem countIds_lookup (ids : List Int) (key : Int) :
     (countIds ids)[key]? = if key ∈ ids then some (ids.count key) else none := by
@@ -94,24 +109,15 @@ private theorem countIds_lookup (ids : List Int) (key : Int) :
 
 private theorem mem_sortedCounts (cmp : Nat → Nat → Bool) (ids : List Int) (key : Int) (n : Nat) :
     (key, n) ∈ sortedCounts cmp ids ↔ key ∈ ids ∧ n = ids.count key := by
-  rw [sortedCounts, List.mem_mergeSort, Std.HashMap.mem_toList_iff_getElem?_eq_some, countIds_lookup]
+  rw [sortedCounts, List.mem_mergeSort, Std.HashMap.mem_toList_iff_getElem?_eq_some,
+    countIds_lookup]
   by_cases hMem : key ∈ ids <;> simp [hMem, eq_comm]
 
-private theorem sortedCounts_ordered (order : LE Nat) [@Std.IsLinearOrder Nat order]
-    (cmp : Nat → Nat → Bool) (hCmp : ∀ a b, cmp a b = true ↔ order.le a b)
-    (ids : List Int) :
-    (sortedCounts cmp ids).Pairwise (fun a b => order.le a.2 b.2) := by
-  simpa only [sortedCounts, hCmp] using
-    (List.pairwise_mergeSort (le := fun (a b : Int × Nat) => cmp a.2 b.2)
-      (by
-        intro a b c hab hbc
-        simp only [hCmp] at hab hbc ⊢
-        exact @Std.IsPreorder.le_trans Nat order inferInstance _ _ _ hab hbc)
-      (by
-        intro a b
-        simpa only [Bool.or_eq_true, hCmp] using
-          (@Std.IsLinearPreorder.le_total Nat order inferInstance a.2 b.2))
-      (countIds ids).toList)
+private theorem sortedCounts_ordered (cmp : Nat → Nat → Bool) [IsTotalOrder cmp] (ids : List Int) :
+    (sortedCounts cmp ids).Pairwise (fun a b => cmp a.2 b.2 = true) :=
+  List.pairwise_mergeSort (fun a b c => IsTotalOrder.trans (cmp := cmp) a.2 b.2 c.2)
+    (fun a b => by simpa only [Bool.or_eq_true] using IsTotalOrder.total (cmp := cmp) a.2 b.2)
+    (countIds ids).toList
 
 private theorem eraseDups_nodup (ids : List Int) : ids.eraseDups.Nodup := by
   match ids with
@@ -131,12 +137,12 @@ private theorem sortedCounts_distinct (cmp : Nat → Nat → Bool) (ids : List I
   exact hKeys.perm (List.mergeSort_perm _ _).symm (fun h => Ne.symm h)
 
 private theorem sortedCounts_has_three (cmp : Nat → Nat → Bool) (input : Day01Input) :
-    ∃ first second third rest,
-      sortedCounts cmp input.val = first :: second :: third :: rest := by
+    ∃ first second third rest, sortedCounts cmp input.val = first :: second :: third :: rest := by
   have hSubset : input.val.eraseDups ⊆ (sortedCounts cmp input.val).map Prod.fst := by
     intro key hKey
     have hEntry :=
-      (mem_sortedCounts cmp input.val key (input.val.count key)).mpr ⟨List.mem_eraseDups.mp hKey, rfl⟩
+      (mem_sortedCounts cmp input.val key (input.val.count key)).mpr
+        ⟨List.mem_eraseDups.mp hKey, rfl⟩
     exact List.mem_map.mpr ⟨(key, input.val.count key), hEntry, rfl⟩
   have hLength : 3 ≤ (sortedCounts cmp input.val).length := by
     have hBound := (eraseDups_nodup input.val).length_le_of_subset hSubset
@@ -146,9 +152,8 @@ private theorem sortedCounts_has_three (cmp : Nat → Nat → Bool) (input : Day
   | first :: second :: third :: rest => exact ⟨first, second, third, rest, rfl⟩
   | [] | [_] | [_, _] => simp at hLength
 
-theorem solve_correct_by (order : LE Nat) [@Std.IsLinearOrder Nat order]
-    (cmp : Nat → Nat → Bool) (hCmp : ∀ a b, cmp a b = true ↔ order.le a b)
-    (input : Day01Input) : Spec.IsAnswerBy order input (solve cmp input) := by
+theorem solve_correct_by (cmp : Nat → Nat → Bool) [IsTotalOrder cmp] (input : Day01Input) :
+    Spec.IsAnswerBy cmp input (solve cmp input) := by
   obtain ⟨⟨x, cx⟩, ⟨y, cy⟩, ⟨z, cz⟩, rest, hSorted⟩ := sortedCounts_has_three cmp input
   obtain ⟨hx, hcx⟩ := (mem_sortedCounts cmp input.val x cx).mp (by simp [hSorted])
   obtain ⟨hy, hcy⟩ := (mem_sortedCounts cmp input.val y cy).mp (by simp [hSorted])
@@ -160,20 +165,19 @@ theorem solve_correct_by (order : LE Nat) [@Std.IsLinearOrder Nat order]
   have hxy : x ≠ y := hxOthers (y, cy) (by simp)
   have hxz : x ≠ z := hxOthers (z, cz) (by simp)
   have hyz : y ≠ z := hyOthers (z, cz) (by simp)
-  have hOrdered := sortedCounts_ordered order cmp hCmp input.val
+  have hOrdered := sortedCounts_ordered cmp input.val
   rw [hSorted] at hOrdered
   obtain ⟨hxOrdered, hOrderedTail⟩ := List.pairwise_cons.mp hOrdered
   obtain ⟨hyOrdered, hOrderedFromZ⟩ := List.pairwise_cons.mp hOrderedTail
   have hzOrdered := (List.pairwise_cons.mp hOrderedFromZ).1
-  have hxyCount : order.le (input.val.count x) (input.val.count y) := by
+  have hxyCount : cmp (input.val.count x) (input.val.count y) = true := by
     simpa [hcx, hcy] using hxOrdered (y, cy) (by simp)
-  have hyzCount : order.le (input.val.count y) (input.val.count z) := by
+  have hyzCount : cmp (input.val.count y) (input.val.count z) = true := by
     simpa [hcy, hcz] using hyOrdered (z, cz) (by simp)
-  have hOtherCounts : ∀ a ∈ input.val, a ∉ [x, y, z] →
-      order.le (input.val.count z) (input.val.count a) := by
+  have hOtherCounts :
+    ∀ a ∈ input.val, a ∉ [x, y, z] → cmp (input.val.count z) (input.val.count a) = true := by
     intro a ha haOther
-    have haSorted :=
-      (mem_sortedCounts cmp input.val a (input.val.count a)).mpr ⟨ha, rfl⟩
+    have haSorted := (mem_sortedCounts cmp input.val a (input.val.count a)).mpr ⟨ha, rfl⟩
     have haRest : (a, input.val.count a) ∈ rest := by
       simp only [List.mem_cons, List.mem_nil_iff, or_false, not_or] at haOther
       simpa [hSorted, List.mem_cons, haOther.1, haOther.2.1, haOther.2.2] using haSorted
@@ -182,10 +186,10 @@ theorem solve_correct_by (order : LE Nat) [@Std.IsLinearOrder Nat order]
   exact ⟨x, y, z, hx, hy, hz, hxy, hxz, hyz, hxyCount, hyzCount, hOtherCounts, by simp⟩
 
 theorem solve1_correct (input : Day01Input) : Spec.IsAnswerPart1 input (solve1 input) :=
-  solve_correct_by Spec.descendingOrder (· ≥ ·) (fun _ _ => Iff.of_eq decide_eq_true_eq) input
+  solve_correct_by (· ≥ ·) input
 
 theorem solve2_correct (input : Day01Input) : Spec.IsAnswerPart2 input (solve2 input) :=
-  solve_correct_by instLENat (· ≤ ·) (fun _ _ => Iff.of_eq decide_eq_true_eq) input
+  solve_correct_by (· ≤ ·) input
 
 end Correctness
 
