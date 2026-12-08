@@ -1,9 +1,10 @@
 import AdventOfCode2026
+import AdventOfCode2026.Solutions.Day02
 
 open AdventOfCode2026 AdventOfCode2026.Solutions
 
 private def solutions : List (Nat × Solution) :=
-  [(1, Day01.solution)]
+  [(1, Day01.solution), (2, Day02.solution)]
 
 private def runDay (day : Nat) (solution : Solution) : IO Unit := do
   let lines ← readInputLines day
